@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.firebaserc
+.firebase/
+firebase-debug.log
+firestore-debug.log
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+serviceAccount*.json
+*service-account*.json

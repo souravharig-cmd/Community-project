@@ -1,0 +1,74 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // User profiles: users can read/write only their own profile;
+    // users cannot elevate their own role to 'admin' on create/update unless already admin.
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId)
+        && (!('role' in request.resource.data) || request.resource.data.role == 'user');
+      allow update: if (isOwner(userId)
+        && (!('role' in request.resource.data) || request.resource.data.role == resource.data.role))
+        || isAdmin();
+      allow delete: if isAdmin();
+
+      // Private user subcollections (appliances, energyAssessments, solarAssessments, challengeProgress)
+      match /{subcollection}/{docId} {
+        allow read, write: if isOwner(userId);
+        allow read: if isAdmin();
+      }
+    }
+
+    // Public educational content (awareness modules & government schemes)
+    match /awarenessContent/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /governmentSchemes/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Community challenges: readable by all, writable by admins.
+    // Authenticated users may increment participantCount safely or manage via admin.
+    match /challenges/{challengeId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantCount'])
+      );
+    }
+
+    // Community pledges & challenge participation summaries (user-reported actions)
+    match /communityActions/{actionId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Feedback submissions: users can create their own, read their own; admins can read/update all
+    match /feedback/{feedbackId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+  }
+}
